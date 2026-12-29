@@ -26,7 +26,7 @@ def get_args(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps", type=int, default=20000)
     p.add_argument("--batch", type=int, default=128)
-    p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--wd", type=float, default=0.1)
     p.add_argument("--warmup", type=int, default=1000)
     p.add_argument("--train-hops", type=int, nargs=2, default=[1, 8], metavar=("MIN", "MAX"))

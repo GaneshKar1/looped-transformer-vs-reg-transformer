@@ -1,13 +1,19 @@
 """Variable-chain task: follow a chain of assignments to find a digit.
 
 Example (hops = 3), shown as text:
-    c=b  x=7  b=a  a=4  y=x  ...  SEP  c      -> label 4
+    c=b  x=7  b=a  a=4  y=x  ...  ?=c      -> label 4
 because c = b = a = 4.
+
+Each assignment "lhs = rhs" is ONE position with two token ids, shape (2,).
+The model embeds both and adds them. So one hop is one attention lookup:
+"find the position whose lhs is my rhs". The last position is the query,
+written as the assignment "? = c".
 
 The assignments are shuffled, so the model must follow pointers.
 "hops" is the chain length. More hops = a harder problem.
 Every example has the same number of assignments (n_pairs), so the
-sequence length is fixed and only the difficulty changes.
+input length is fixed and only the difficulty changes. Many short
+distractor chains keep the "guess a digit that appears" baseline low.
 """
 
 import random
@@ -18,26 +24,27 @@ N_DIGITS = 10
 
 
 class ChainTask:
-    def __init__(self, n_pairs: int = 32, n_vars: int = 48, max_distractor_len: int = 16):
+    def __init__(self, n_pairs: int = 64, n_vars: int = 80, max_distractor_len: int = 8):
         assert n_vars >= n_pairs, "each assignment needs its own variable name"
         self.n_pairs = n_pairs
         self.n_vars = n_vars
         self.max_distractor_len = max_distractor_len
-        # Token ids: 0..9 digits, 10..10+n_vars-1 variables, then SEP.
+        # Token ids: 0..9 digits, 10..10+n_vars-1 variables, then QUERY ("?").
         self.var_offset = N_DIGITS
-        self.sep = N_DIGITS + n_vars
-        self.vocab_size = self.sep + 1
-        self.seq_len = 2 * n_pairs + 2
+        self.query_tok = N_DIGITS + n_vars
+        self.vocab_size = self.query_tok + 1
+        self.seq_len = n_pairs + 1
         self.n_classes = N_DIGITS
 
     def _chain(self, names, rng):
         """Assignments for one chain: names[0]=digit, names[i]=names[i-1]."""
-        pairs = [(names[0], rng.randrange(N_DIGITS), True)]
+        pairs = [(self.var_offset + names[0], rng.randrange(N_DIGITS))]
         for prev, cur in zip(names, names[1:]):
-            pairs.append((cur, prev, False))
+            pairs.append((self.var_offset + cur, self.var_offset + prev))
         return pairs, pairs[0][1]
 
     def sample(self, hops: int, rng: random.Random):
+        """Returns (pairs, label). pairs is a list of seq_len (lhs, rhs) ids."""
         assert 1 <= hops <= self.n_pairs
         names = rng.sample(range(self.n_vars), self.n_pairs)
         main, label = self._chain(names[:hops], rng)
@@ -52,16 +59,12 @@ class ChainTask:
             pairs.extend(chain)
             rest = rest[k:]
         rng.shuffle(pairs)
-
-        tokens = []
-        for lhs, rhs, rhs_is_digit in pairs:
-            tokens.append(self.var_offset + lhs)
-            tokens.append(rhs if rhs_is_digit else self.var_offset + rhs)
-        tokens += [self.sep, self.var_offset + query]
-        return tokens, label
+        pairs.append((self.query_tok, self.var_offset + query))
+        return pairs, label
 
     def batch(self, batch_size: int, hops, rng: random.Random):
-        """hops: an int, or a (lo, hi) range sampled uniformly per example."""
+        """hops: an int, or a (lo, hi) range sampled uniformly per example.
+        Returns x of shape (B, seq_len, 2) and y of shape (B,)."""
         xs, ys = [], []
         for _ in range(batch_size):
             h = hops if isinstance(hops, int) else rng.randint(hops[0], hops[1])
@@ -71,7 +74,25 @@ class ChainTask:
         return torch.tensor(xs, dtype=torch.long), torch.tensor(ys, dtype=torch.long)
 
 
+def solve(pairs):
+    """Reference solver: follow the chain from the query. Used for tests."""
+    table = dict(pairs[:-1])
+    v = pairs[-1][1]
+    while v >= N_DIGITS:
+        v = table[v]
+    return v
+
+
 if __name__ == "__main__":
+    import statistics
+
     task = ChainTask()
-    x, y = task.sample(3, random.Random(0))
-    print(len(x), x, "->", y)
+    rng = random.Random(0)
+    for h in (1, 4, 8, 16):
+        guess = []
+        for _ in range(2000):
+            x, y = task.sample(h, rng)
+            assert solve(x) == y and len(x) == task.seq_len
+            digits = {rhs for _, rhs in x if rhs < N_DIGITS}
+            guess.append(1 / len(digits))
+        print(f"hops {h:2d}: labels correct, 'guess a present digit' baseline = {statistics.mean(guess):.3f}")

@@ -54,8 +54,11 @@ class LoopedTransformer(nn.Module):
     def __init__(self, cfg: ModelConfig, vocab_size: int, seq_len: int, n_classes: int):
         super().__init__()
         self.cfg = cfg
-        self.tok_emb = nn.Embedding(vocab_size, cfg.d_model)
-        self.pos_emb = nn.Parameter(torch.zeros(1, seq_len, cfg.d_model))
+        # Each position is one assignment (lhs, rhs). No positional embedding:
+        # the assignments are an unordered set, and the query is marked by its
+        # lhs token. seq_len is kept in the signature for other task layouts.
+        self.lhs_emb = nn.Embedding(vocab_size, cfg.d_model)
+        self.rhs_emb = nn.Embedding(vocab_size, cfg.d_model)
         self.blocks = nn.ModuleList(
             Block(cfg.d_model, cfg.n_heads, cfg.mlp_ratio) for _ in range(cfg.n_layers)
         )
@@ -63,7 +66,6 @@ class LoopedTransformer(nn.Module):
         self.ln_f = nn.LayerNorm(cfg.d_model)
         self.head = nn.Linear(cfg.d_model, n_classes)
         self.apply(self._init)
-        nn.init.normal_(self.pos_emb, std=0.02)
 
     @staticmethod
     def _init(m):
@@ -75,8 +77,9 @@ class LoopedTransformer(nn.Module):
             nn.init.normal_(m.weight, std=0.02)
 
     def forward(self, tokens, n_loops: int | None = None):
+        """tokens: (B, T, 2) long tensor of (lhs, rhs) ids."""
         n_loops = self.cfg.n_loops if n_loops is None else n_loops
-        e = self.tok_emb(tokens) + self.pos_emb
+        e = self.lhs_emb(tokens[..., 0]) + self.rhs_emb(tokens[..., 1])
         h = e
         for _ in range(n_loops):
             if self.adapter is not None:
