@@ -27,6 +27,52 @@ unordered set. The query is the assignment `? = c`, in the last position.
 Training uses every position's answer (what its lhs resolves to), not only
 the query's. Evaluation scores only the query.
 
+## Results (seed 0 only)
+
+**Naive looping scales with test-time loops. The "fix" does not.** One seed
+only, so treat these numbers as preliminary.
+
+Accuracy on the query, 1,000 test examples per hop count. Training used 1-8 hops.
+
+| Model | Test loops | 8 hops | 10 hops | 12 hops | 14 hops | 16 hops |
+|---|---|---|---|---|---|---|
+| `dense12` | 1 | 1.00 | 0.35 | 0.12 | 0.13 | 0.13 |
+| `dense4` | 1 | 1.00 | 0.15 | 0.13 | 0.12 | 0.11 |
+| `loop4x3` | 3 (train) | 1.00 | 0.96 | 0.35 | 0.20 | 0.21 |
+| `loop4x3` | 4 | 1.00 | 1.00 | 0.99 | 0.60 | 0.34 |
+| `loop4x3` | 6 | 1.00 | 1.00 | 1.00 | 0.96 | 0.81 |
+| `loop4x3` | 12 | 1.00 | 1.00 | 0.99 | 0.93 | 0.78 |
+| `loop4x3_fix` | 3 (train) | 1.00 | 0.98 | 0.72 | 0.37 | 0.23 |
+| `loop4x3_fix` | 6 | 1.00 | 0.98 | 0.78 | 0.41 | 0.20 |
+| `loop4x3_fix` | 12 | 1.00 | 0.96 | 0.74 | 0.39 | 0.19 |
+
+Chance is about 0.10-0.14.
+
+What this shows:
+
+1. Both dense models hit a wall right after the training range: chance from 11 hops on.
+2. `loop4x3` (fixed 3 loops in training, 1/3 of `dense12`'s parameters)
+   keeps improving up to 6 test loops: 81% on 16 hops vs. 13% for `dense12`.
+   Extra loops past 6 don't hurt much (78% at 12 loops). It doesn't collapse.
+3. `loop4x3_fix` (random 1-5 loops, input injection) generalizes better at its
+   training compute, but it stops improving after 4 loops and tops out near
+   45% on hops 12-16. This is the opposite of my hypothesis.
+4. Each loop of `loop4x3` adds about 3 hops of reach at first: 1 loop solves
+   3 hops, 2 loops 7, 3 loops 9-10, 4 loops 12-13.
+
+Open questions:
+
+- Is this stable across seeds? (`python run_all.py --seeds 0 1 2`)
+- Does training on every position's answer cause the stable looping? Each
+  position's state is pushed toward "my resolved value", which may act as
+  a fixed point that extra loops keep. Ablation: `--query-only`.
+- Why does the fix saturate? Input injection or the random loop count?
+  Ablation: train each part alone.
+
+![Accuracy on hops 12-16 vs test loops](results/compute.png)
+![loop4x3: one line per test loop count](results/loops_loop4x3.png)
+![All models at training compute](results/main.png)
+
 ## Design notes (what failed first)
 
 These changes came from GPU smoke tests. Each fixed a real failure.
