@@ -1,7 +1,7 @@
 """Train all models for all seeds, then evaluate and plot.
 
-    python run_all.py                    # full run: 4 models x 3 seeds
-    python run_all.py --seeds 0          # quick run: 1 seed
+    python run_all.py                    # 4 models x 1 seed (seed 0)
+    python run_all.py --seeds 0 1 2      # add seeds 1 and 2 later (seed 0 is skipped)
     python run_all.py --steps 300 --out-root smoke   # pipeline smoke test
 
 Finished checkpoints are skipped, so you can stop and restart.
@@ -18,8 +18,8 @@ from model import EXPERIMENTS
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--models", nargs="+", default=list(EXPERIMENTS))
-    p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
-    p.add_argument("--steps", type=int, default=20000)
+    p.add_argument("--seeds", type=int, nargs="+", default=[0])
+    p.add_argument("--steps", type=int, default=10000)
     p.add_argument("--out-root", default=".", help="runs/ and results/ go here")
     args, extra = p.parse_known_args()  # extra args go to train.py
 

@@ -62,16 +62,36 @@ class ChainTask:
         pairs.append((self.query_tok, self.var_offset + query))
         return pairs, label
 
-    def batch(self, batch_size: int, hops, rng: random.Random):
+    def batch(self, batch_size: int, hops, rng: random.Random, all_positions: bool = False):
         """hops: an int, or a (lo, hi) range sampled uniformly per example.
-        Returns x of shape (B, seq_len, 2) and y of shape (B,)."""
+        Returns x of shape (B, seq_len, 2) and y of shape (B,): the query answer.
+        With all_positions=True, y has shape (B, seq_len): the answer for every
+        assignment (what its lhs variable resolves to), query answer last."""
         xs, ys = [], []
         for _ in range(batch_size):
             h = hops if isinstance(hops, int) else rng.randint(hops[0], hops[1])
             x, y = self.sample(h, rng)
             xs.append(x)
-            ys.append(y)
+            ys.append(solve_all(x) if all_positions else y)
         return torch.tensor(xs, dtype=torch.long), torch.tensor(ys, dtype=torch.long)
+
+
+def solve_all(pairs):
+    """The digit each position resolves to. The query position is last."""
+    table = dict(pairs[:-1])
+    memo = {}
+
+    def resolve(v):
+        path = []
+        while v >= N_DIGITS and v not in memo:
+            path.append(v)
+            v = table[v]
+        d = memo.get(v, v)
+        for p in path:
+            memo[p] = d
+        return d
+
+    return [resolve(rhs) for _, rhs in pairs]
 
 
 def solve(pairs):
@@ -92,7 +112,7 @@ if __name__ == "__main__":
         guess = []
         for _ in range(2000):
             x, y = task.sample(h, rng)
-            assert solve(x) == y and len(x) == task.seq_len
+            assert solve(x) == y == solve_all(x)[-1] and len(x) == task.seq_len
             digits = {rhs for _, rhs in x if rhs < N_DIGITS}
             guess.append(1 / len(digits))
         print(f"hops {h:2d}: labels correct, 'guess a present digit' baseline = {statistics.mean(guess):.3f}")

@@ -76,8 +76,9 @@ class LoopedTransformer(nn.Module):
         elif isinstance(m, nn.Embedding):
             nn.init.normal_(m.weight, std=0.02)
 
-    def forward(self, tokens, n_loops: int | None = None):
-        """tokens: (B, T, 2) long tensor of (lhs, rhs) ids."""
+    def forward(self, tokens, n_loops: int | None = None, all_positions: bool = False):
+        """tokens: (B, T, 2) long tensor of (lhs, rhs) ids.
+        Returns logits (B, C) for the query, or (B, T, C) with all_positions."""
         n_loops = self.cfg.n_loops if n_loops is None else n_loops
         e = self.lhs_emb(tokens[..., 0]) + self.rhs_emb(tokens[..., 1])
         h = e
@@ -86,6 +87,8 @@ class LoopedTransformer(nn.Module):
                 h = self.adapter(torch.cat([h, e], dim=-1))
             for block in self.blocks:
                 h = block(h)
+        if all_positions:
+            return self.head(self.ln_f(h))
         return self.head(self.ln_f(h[:, -1]))  # the query token is last
 
     def n_params(self) -> int:
